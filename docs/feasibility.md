@@ -15,12 +15,13 @@ For transit, [WFP forward injection](https://learn.microsoft.com/en-us/windows-h
 - Support connections from local applications and routed clients. Use IPv4 with equal-length physical and virtual prefixes and preserve host bits.
 - Support identical Windows adapter addresses on isolated links, including simultaneous access to identical peer addresses. Adapt automatically to network changes.
 - Always translate replies to permitted flows. Provide a toggle for new connections initiated by physical LAN hosts if feasible. Default, scope and treatment of existing sessions when disabled remain open.
+- Keep mapped physical LANs isolated from each other. The service must never forward traffic from one mapped LAN to another, even with LAN initiation enabled. Test A to B and B to A using virtual destinations with the toggle both on and off. Verify no packet exits the opposite link.
 
 ## Remaining feasibility questions
 
 Repeat the decisive test with both adapters assigned 192.168.1.10. First verify Windows accepts both addresses and each link resolves its own .42 neighbor. Test local and forwarded flows independently. A successful send or a route lookup alone cannot establish physical delivery. Microsoft recommends the interface index supplied at classification for WFP forward injection. Arbitrary redirection remains unproven.
 
-For LAN initiation, consider .42 on LAN A contacting a routed client at 10.90.0.8. The first packet must reach the service via a gateway or route. The client should see 10.80.1.42 and return traffic via the service. If the LAN cannot route to the client, enabling a toggle alone cannot supply reachability. Determine whether clients also need aliases and whether LAN-to-LAN traffic is intended.
+For LAN initiation, consider .42 on LAN A contacting a routed client at 10.90.0.8. The first packet must reach the service via a gateway or route. The client should see 10.80.1.42 and return traffic via the service. If the LAN cannot route to the client, enabling a toggle alone cannot supply reachability. Determine whether routes can be configured on physical devices or their gateway, and whether clients also need aliases.
 
 Proposed policy for review: default off per mapping, permit only explicitly configured destination prefixes, and retain established sessions until normal expiry. Test both toggle states with simultaneous matching flows on separate links.
 
