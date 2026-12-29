@@ -27,4 +27,8 @@ Forward IfIdx is the destination interface at capture. It cannot establish physi
 
 src/nat.hpp models host-preserving translation for routed IPv4 TCP/UDP tuples, reverse lookup, bounded capacity, absolute deadlines, and rejection of mapped-to-mapped forwarding. It expects trusted, classified inputs. The service creates an empty table per snapshot. No live packet path feeds it yet. This is not a TCP state machine. Packet validation, checksums, fragmentation, ICMP, source address and port allocation, route policy and safe reinjection remain open.
 
-See docs/feasibility.md and docs/windivert-review.md in the private repository for design constraints and planned validation.
+See docs/feasibility.md and docs/windivert-review.md in the repository for design constraints and planned validation.
+
+## License
+
+[MIT](LICENSE)
