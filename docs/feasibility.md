@@ -1,6 +1,6 @@
 # WinSubnetMap feasibility review
 
-Research only. No backend, protocol scope or routing policy has been approved. Target a native C++ service on Windows 10 Home x64, independent of VPN software.
+Research only. Backend and routing policy remain open. Target a native C++ service on Windows 10 Home x64, independent of VPN software.
 
 ## The decisive test
 
@@ -10,11 +10,19 @@ Put 192.168.1.42 on each of two isolated /24 LANs. Illustrative aliases 10.80.1.
 
 For transit, [WFP forward injection](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/fwpsk/nf-fwpsk-fwpsinjectforwardasync0) exposes a destination interface. A custom callout would add kernel code, signing and servicing costs. This API alone does not establish local application support. Investigate only with approval.
 
-## Questions that change the design
+## Confirmed initial requirements
 
-- Which clients need access, Windows applications, routed peers, or both? How do peers route the aliases to this service?
-- Can LAN hosts initiate new flows? If so, define allowed destinations and a return route. Without a route back to remote clients, source translation may be needed and would hide client identities.
-- Can the Windows adapters themselves hold identical addresses? Are equal-length IPv4 prefixes sufficient? A smaller virtual address space cannot represent every physical host uniquely.
+- Support connections from local applications and routed clients. Use IPv4 with equal-length physical and virtual prefixes and preserve host bits.
+- Support identical Windows adapter addresses on isolated links, including simultaneous access to identical peer addresses. Adapt automatically to network changes.
+- Always translate replies to permitted flows. Provide a toggle for new connections initiated by physical LAN hosts if feasible. Default, scope and treatment of existing sessions when disabled remain open.
+
+## Remaining feasibility questions
+
+Repeat the decisive test with both adapters assigned 192.168.1.10. First verify Windows accepts both addresses and each link resolves its own .42 neighbor. Test local and forwarded flows independently. A successful send or a route lookup alone cannot establish physical delivery. Microsoft recommends the interface index supplied at classification for WFP forward injection. Arbitrary redirection remains unproven.
+
+For LAN initiation, consider .42 on LAN A contacting a routed client at 10.90.0.8. The first packet must reach the service via a gateway or route. The client should see 10.80.1.42 and return traffic via the service. If the LAN cannot route to the client, enabling a toggle alone cannot supply reachability. Determine whether clients also need aliases and whether LAN-to-LAN traffic is intended.
+
+Proposed policy for review: default off per mapping, permit only explicitly configured destination prefixes, and retain established sessions until normal expiry. Test both toggle states with simultaneous matching flows on separate links.
 
 ## Candidate safeguards and acceptance criteria
 
