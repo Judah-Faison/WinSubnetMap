@@ -1,15 +1,15 @@
-param([string]$IncludeDir, [string]$OutDir = "$PSScriptRoot\build")
-$ErrorActionPreference = "Stop"
-$compiler = "C:\raylib\w64devkit\bin\g++.exe"
-$flags = @("-std=c++17","-O2","-Wall","-Wextra","-static","-m64")
-New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-& $compiler @flags -municode "$PSScriptRoot\src\service.cpp" -o "$OutDir\WinSubnetMap.exe" -liphlpapi -lws2_32 -lole32 -ladvapi32
+param([string]$WinDivert,[string]$OutDir="$PSScriptRoot\build")
+$ErrorActionPreference="Stop"
+$tools="C:\raylib\w64devkit\bin"
+$wd=(Resolve-Path $WinDivert).Path
+New-Item -ItemType Directory -Force $OutDir | Out-Null
+if ((Get-AuthenticodeSignature "$wd\x64\WinDivert64.sys").Status -ne "Valid") { throw "Invalid driver signature" }
+Copy-Item "$wd\x64\WinDivert.dll","$wd\x64\WinDivert64.sys" $OutDir
+Copy-Item "$wd\LICENSE" "$OutDir\WinDivert-LICENSE.txt"
+& "$tools\windres.exe" "$PSScriptRoot\src\version.rc" -O coff -o "$OutDir\version.o"
+if ($LASTEXITCODE) { throw "Resource compilation failed" }
+$flags=@("-std=c++17","-O2","-Wall","-Wextra","-static","-m64","-I$wd\include")
+& "$tools\g++.exe" @flags -municode "$PSScriptRoot\src\service.cpp" "$OutDir\version.o" "$wd\x64\WinDivert.dll" -o "$OutDir\WinSubnetMap.exe" -liphlpapi -lws2_32 -lole32 -ladvapi32
 if ($LASTEXITCODE) { throw "Service compilation failed" }
-if ($IncludeDir) {
-    $hash = (Get-FileHash (Join-Path $IncludeDir "windivert.h") -Algorithm SHA256).Hash
-    if ($hash -ne "5017A1768C1592FD664C0C2D3D2D30F81FAD4AB98D322B1914C6F0A33FCACDF9") {
-        throw "Expected the unmodified v2.2.2 repository header (LF)"
-    }
-    & $compiler @flags "-I$IncludeDir" "$PSScriptRoot\src\observe.cpp" -o "$OutDir\Observe.exe"
-    if ($LASTEXITCODE) { throw "Observer compilation failed" }
-}
+& "$tools\g++.exe" @flags "$PSScriptRoot\src\observe.cpp" "$OutDir\version.o" -o "$OutDir\Observe.exe"
+if ($LASTEXITCODE) { throw "Observer compilation failed" }

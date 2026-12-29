@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="WinSubnetMap" Language="1033" Version="0.1.1"
+  <Product Id="*" Name="WinSubnetMap" Language="1033" Version="0.1.2"
            Manufacturer="Judah Faison" UpgradeCode="E3F86BE9-69C3-4359-A961-683826EC9C5D">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
              Description="WinSubnetMap IPv4 mapping monitor (x64)" />
@@ -18,11 +18,14 @@
           <Component Id="Service" Guid="*" Win64="yes">
             <File Id="ServiceExe" Source="$(var.Build)\WinSubnetMap.exe" KeyPath="yes" />
             <ServiceInstall Id="Register" Name="WinSubnetMap" DisplayName="WinSubnetMap"
-              Description="Monitors IPv4 subnet mappings. Waits for configured adapters. No packet translation in this build."
+              Description="Monitors IPv4 subnet mappings. Waits for configured adapters. Live NAT requires an explicit console session."
               Type="ownProcess" Start="auto" ErrorControl="normal"
               Account="NT AUTHORITY\LocalService" Vital="yes" />
             <ServiceControl Id="Manage" Name="WinSubnetMap" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
           </Component>
+          <Component Id="WinDivert" Guid="*" Win64="yes"><File Source="$(var.Build)\WinDivert.dll" KeyPath="yes" /></Component>
+          <Component Id="WinDivert64" Guid="*" Win64="yes"><File Source="$(var.Build)\WinDivert64.sys" KeyPath="yes" /></Component>
+          <Component Id="WinDivertLICENSE" Guid="*" Win64="yes"><File Source="$(var.Build)\WinDivert-LICENSE.txt" KeyPath="yes" /></Component>
           <Component Id="Observer" Guid="*" Win64="yes">
             <File Source="$(var.Build)\Observe.exe" KeyPath="yes" />
           </Component>
@@ -41,9 +44,13 @@
     <Feature Id="Monitor" Title="WinSubnetMap" Level="1">
       <ComponentRef Id="Service" />
       <ComponentRef Id="Example" />
+      <ComponentRef Id="WinDivert" />
+      <ComponentRef Id="WinDivert64" />
+      <ComponentRef Id="WinDivertLICENSE" />
       <ComponentRef Id="Observer" />
       <ComponentRef Id="Readme" />
       <ComponentRef Id="License" />
     </Feature>
   </Product>
 </Wix>
+

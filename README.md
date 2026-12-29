@@ -1,46 +1,31 @@
-# WinSubnetMap
+# WinSubnetMap 0.1.2
 
-Native C++17 Windows x64 service for researching interface-specific IPv4 subnet mapping. Target OS is Windows 10 Home x64. This first build is untested and monitor-only. It does not translate live packets, enforce isolation, add routes, install a driver or configure forwarding. Do not use it as a security boundary.
+Experimental Windows x64 IPv4 subnet monitor and opt-in NAT. Unsigned, untested lab build. Do not rely on it for isolation. Close console processes before upgrading. Setup starts the Local Service monitor and preserves WinSubnetMap.conf. It does not configure routes, firewall rules or Windows forwarding.
 
-## Build
-
-Run build.ps1 in PowerShell with w64devkit at C:\raylib\w64devkit. The default build produces build\WinSubnetMap.exe. For Observe.exe, pass -IncludeDir pointing to the folder containing the [pinned upstream header](https://raw.githubusercontent.com/basil00/WinDivert/v2.2.2/include/windivert.h). The script compiles and links only. No WinDivert components are needed for the service.
-
-## Mapping monitor
-
-Setup starts the monitor automatically under Local Service. With no configuration it waits. Open an administrator Command Prompt in the installation folder. For example, for two /16 physical networks:
+## Administrator Command Prompt
 
     cd /d "%ProgramFiles%\WinSubnetMap"
+    WinSubnetMap version
     WinSubnetMap map Wi-Fi 10.12.0.0/16
     WinSubnetMap map Ethernet 10.13.0.0/16
     WinSubnetMap status
 
-Choose virtual ranges that do not overlap physical or routed networks. Use quotes around names with spaces. Each map replaces the rule for that adapter and preserves its LAN initiation setting (default off). Use WinSubnetMap unmap Ethernet to remove one rule. A braced adapter GUID also works. CLI edits rewrite WinSubnetMap.conf beside the binary, removing comments. The monitor watches the directory and reloads changes without a restart. WinSubnetMap --console prints updates until Ctrl+C.
+Each reservation must be disjoint from other reservations and existing networks. For 192.168.12.229/24 on Wi-Fi the effective alias is 10.12.12.0/24. Only this slice is active. A physical network larger than the reservation, link-local addressing, ambiguity or an offline adapter leaves that rule waiting. Use unmap followed by the adapter name to remove a rule. Edits rewrite the configuration without comments. The monitor reloads on changes. Status calculates current matches independently. Use --console to observe updates.
 
-Status reports the Windows service state plus an independent snapshot of current matches. Each adapter waits independently while absent, offline, link-local only, ambiguous or missing a preferred source address of the requested prefix length. A /24 physical network does not match a /16 rule. The monitor rebuilds its empty flow table on changes. It does not configure forwarding or change network settings. Overlap validation currently covers configured active networks only.
+## Experimental live session
 
-## Optional observation
+    WinSubnetMap enable Wi-Fi
 
-Observe.exe requires an already loaded WinDivert 2.2.2 driver, its matching trusted x64 WinDivert.dll beside the executable and administrator rights. Neither dependency is bundled. The observer uses sniff, receive-only and no-install flags. It prints IPv4 metadata to stdout until interrupted. Use a narrow filter on an authorized lab network. CSV output contains addresses. Example commands for later use in separate consoles:
+Requires administrator privileges. Loads the bundled WinDivert driver. Keep the console open. Ctrl+C disables the session. Counters print every five seconds. Stop before editing configuration. Network change notifications end the session and require manual re-enabling. Only one foreground session should run. The service itself never enables NAT.
 
-    Observe.exe network "ip and ip.DstAddr == 10.80.1.42"
-    Observe.exe forward "ip and ip.DstAddr == 10.80.1.42"
+Use only on isolated test links. Local applications need an existing route to the alias. Only the selected active slice is intercepted. Traffic to inactive aliases is outside the filter. Choose a known reachable physical peer other than the Windows machine. For example, compare ping to 192.168.12.50 and 10.12.12.50 if .50 is a known peer. Verify both wires independently. A route lookup is not a delivery guarantee.
 
-Forward IfIdx is the destination interface at capture. It cannot establish physical delivery or ingress identity. These commands do not create traffic or routes.
+Optional transit syntax is enable LAN-adapter client-adapter client-IPv4. It requires existing Windows forwarding and routes toward the alias via the selected LAN and back to the client via the specified client adapter. No VPN integration is required. Only use with a trusted isolated client link. Forward capture exposes the destination index, not authenticated ingress. The client address and return route checks cannot prevent spoofing. Do not enable on untrusted networks. See docs/windivert-review.md for filtering limitations.
 
-## Implementation status
+Live translation uses the LAN adapter address, exclusive TCP/UDP port binds and a 2048-entry table. Echo IDs are preserved. Conflicts, fragments and unsupported request protocols are dropped for intercepted aliases. State is tuple and timeout based, not full TCP tracking. No ICMP error translation, unsolicited LAN initiation, broadcast or multicast support. Active overlapping mapped links are refused. Direct physical traffic matching the same echo tuple may be ambiguous. Stopping loses state. The optional Observe.exe prints packet metadata and requires a loaded driver.
 
-src/nat.hpp models host-preserving translation for routed IPv4 TCP/UDP tuples, reverse lookup, bounded capacity, absolute deadlines, and rejection of mapped-to-mapped forwarding. It expects trusted, classified inputs. The service creates an empty table per snapshot. No live packet path feeds it yet. This is not a TCP state machine. Packet validation, checksums, fragmentation, ICMP, source address and port allocation, route policy and safe reinjection remain open.
+## Build and licensing
 
-See docs/feasibility.md and docs/windivert-review.md in the repository for design constraints and planned validation.
+Use the official [WinDivert 2.2.2-A archive](https://github.com/basil00/WinDivert/releases/download/v2.2.2/WinDivert-2.2.2-A.zip) with SHA-256 63CB41763BB4B20F600B6DE04E991A9C2BE73279E317D4D82F237B150C5F3F15. Extract it. Run build.ps1 -WinDivert pointing at the extracted folder containing x64 and include. Uses C:\raylib\w64devkit. Run package.ps1 -WixBin pointing at WiX 3.14.1 binaries. Output is under build.
 
-## License
-
-[MIT](LICENSE)
-
-## Windows installer
-
-The x64 MSI installs the service, observer, sample configuration, README and license under Program Files\WinSubnetMap. Administrator access is required. The monitor starts at installation and at boot. Existing WinSubnetMap.conf files are preserved. No WinDivert driver or DLL is installed. Uninstall via Windows Apps. The installer leaves your custom WinSubnetMap.conf in place. Close any running console instances before upgrading.
-
-To package, first build both binaries with build.ps1 -IncludeDir pointing to the header directory. Then run package.ps1 -WixBin pointing to the extracted [WiX 3.14.1 binaries](https://github.com/wixtoolset/wix3/releases/tag/wix3141rtm). The MSI is written to build. Increment Product Version in installer/Product.wxs for each release.
-
+WinSubnetMap is [MIT licensed](LICENSE). The unmodified WinDivert DLL and driver are distributed under LGPLv3 with WinDivert-LICENSE.txt. [Corresponding WinDivert source and build instructions](https://github.com/basil00/WinDivert/tree/v2.2.2). The library is dynamically linked and replaceable with a compatible version. Windows driver signing requirements apply.

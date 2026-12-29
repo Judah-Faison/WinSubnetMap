@@ -9,11 +9,11 @@ Push-Location $PSScriptRoot
 try {
     foreach ($name in "WinSubnetMap.exe","Observe.exe") {
         if (!(Test-Path -LiteralPath (Join-Path $build $name) -PathType Leaf)) {
-            throw "Build $name first with build.ps1 -IncludeDir <header directory>"
+            throw "Build $name first with build.ps1 -WinDivert <distribution folder>"
         }
     }
     $license = (Get-Content LICENSE) -join "\par "
-    $intro = "Monitor-only build. Installs a automatic monitor service and observation tool. Use the map command to configure adapters. No driver is installed."
+    $intro = "Experimental NAT is disabled by default. Setup starts the monitor and copies WinDivert 2.2.2 (LGPLv3). See WinDivert-LICENSE.txt. The enable command loads its driver."
     $intro = $intro.Replace("\","\\")
     "{\rtf1\ansi{\fonttbl{\f0 Segoe UI;}}\f0\fs19\b $intro\b0\par\par $license}" |
         Set-Content "$build\license.rtf" -Encoding ascii
@@ -24,3 +24,4 @@ try {
 } finally {
     Pop-Location
 }
+

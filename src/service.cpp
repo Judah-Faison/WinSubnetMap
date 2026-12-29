@@ -159,14 +159,15 @@ static std::vector<Mapping> snapshot(const std::vector<Rule>& rules) {
             U mask=0xffffffffu<<(32-a.OnLinkPrefixLength);
             U local=ntohl(a.Address.Ipv4.sin_addr.S_un.S_addr);
             if ((local>>16)==0xa9fe) { reason="link-local address"; continue; }
-            if (mask!=rule.alias.mask) { reason="physical "+prefix({local&mask,mask})+" has a different prefix length"; continue; }
+            if (mask<rule.alias.mask) { reason="physical "+prefix({local&mask,mask})+" is larger than the reservation"; continue; }
             if (found) {
                 result.pop_back(); found=false; reason="multiple matching addresses"; break;
             }
-            result.push_back({a.InterfaceIndex,local,{local&mask,mask},rule.alias,rule.allow});
+            Prefix active{rule.alias.base | (local & mask & ~rule.alias.mask),mask};
+            result.push_back({a.InterfaceIndex,local,{local&mask,mask},active,rule.allow});
             found=true;
         }
-        logLine(label+(found?" matched (monitor only)":" waiting: "+reason));
+        logLine(label+(found?" matched "+prefix(result.back().alias):" waiting: "+reason));
     }
     validate(result);
     return result;
@@ -242,8 +243,17 @@ static BOOL WINAPI interrupt(DWORD code) {
     if (code!=CTRL_C_EVENT && code!=CTRL_BREAK_EVENT) return FALSE;
     SetEvent(stopEvent); return TRUE;
 }
+#include "live.hpp"
 static int command(int argc,wchar_t** argv) {
     const std::wstring cmd=argv[1];
+    if (cmd==L"version") { std::cout<<"0.1.2\n"; return 0; }
+    if (cmd==L"enable" && (argc==3 || argc==5)) {
+        stopEvent=CreateEventW(nullptr,TRUE,FALSE,nullptr);
+        changed=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+        if (!stopEvent || !changed) return 1;
+        SetConsoleCtrlHandler(interrupt,TRUE);
+        return enable(argc,argv);
+    }
     if (cmd==L"map" && argc==4) edit(argv[2],argv[3],false);
     else if (cmd==L"unmap" && argc==3) edit(argv[2],L"",true);
     else if (cmd==L"status" && argc==2) {
@@ -257,7 +267,7 @@ static int command(int argc,wchar_t** argv) {
         if (manager) CloseServiceHandle(manager);
         snapshot(config());
     } else {
-        std::cout<<"WinSubnetMap (monitor only)\n"
+        std::cout<<"WinSubnetMap 0.1.2\n  version\n  enable <LAN> [client-adapter client-IP]  Experimental, Ctrl+C stops\n"
             "  map <adapter> <network/prefix>  Save or replace one rule (admin)\n"
             "  unmap <adapter>                Remove one rule (admin)\n"
             "  status                         Show service state and current matches\n"
@@ -294,5 +304,6 @@ int wmain(int argc,wchar_t** argv) {
     WSACleanup();
     return err;
 }
+
 
 
