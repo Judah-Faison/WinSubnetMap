@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="WinSubnetMap" Language="1033" Version="0.1.0"
+           Manufacturer="Judah Faison" UpgradeCode="E3F86BE9-69C3-4359-A961-683826EC9C5D">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
+             Description="WinSubnetMap IPv4 mapping monitor (x64)" />
+    <MajorUpgrade Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="A newer version of WinSubnetMap is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Condition Message="A 64-bit Windows installation is required.">Installed OR VersionNT64</Condition>
+    <Property Id="ARPCOMMENTS" Value="IPv4 mapping monitor only. Configure before starting." />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/Judah-Faison/WinSubnetMap" />
+    <UIRef Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.Build)\license.rtf" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="WinSubnetMap">
+          <Component Id="Service" Guid="*" Win64="yes">
+            <File Id="ServiceExe" Source="$(var.Build)\WinSubnetMap.exe" KeyPath="yes" />
+            <ServiceInstall Id="Register" Name="WinSubnetMap" DisplayName="WinSubnetMap"
+              Description="Monitors IPv4 subnet mappings. Requires WinSubnetMap.conf. No packet translation in this build."
+              Type="ownProcess" Start="demand" ErrorControl="normal"
+              Account="NT AUTHORITY\LocalService" Vital="yes" />
+            <ServiceControl Id="Manage" Name="WinSubnetMap" Stop="both" Remove="uninstall" Wait="yes" />
+          </Component>
+          <Component Id="Observer" Guid="*" Win64="yes">
+            <File Source="$(var.Build)\Observe.exe" KeyPath="yes" />
+          </Component>
+          <Component Id="Example" Guid="*" Win64="yes">
+            <File Source="WinSubnetMap.conf.example" KeyPath="yes" />
+          </Component>
+          <Component Id="Readme" Guid="*" Win64="yes">
+            <File Source="README.md" KeyPath="yes" />
+          </Component>
+          <Component Id="License" Guid="*" Win64="yes">
+            <File Source="LICENSE" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Monitor" Title="WinSubnetMap" Level="1">
+      <ComponentRef Id="Service" />
+      <ComponentRef Id="Example" />
+      <ComponentRef Id="Observer" />
+      <ComponentRef Id="Readme" />
+      <ComponentRef Id="License" />
+    </Feature>
+  </Product>
+</Wix>

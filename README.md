@@ -32,3 +32,9 @@ See docs/feasibility.md and docs/windivert-review.md in the repository for desig
 ## License
 
 [MIT](LICENSE)
+
+## Windows installer
+
+The x64 MSI installs the service, observer, sample configuration, README and license under Program Files\WinSubnetMap. Administrator access is required. The service runs as Local Service with manual startup. Setup does not start it. Copy and edit the example as described above with administrator rights, then start WinSubnetMap from Services. No WinDivert driver or DLL is installed. Uninstall via Windows Apps. The installer leaves your custom WinSubnetMap.conf in place. Upgrades stop the service and require a manual restart.
+
+To package, first build both binaries with build.ps1 -IncludeDir pointing to the header directory. Then run package.ps1 -WixBin pointing to the extracted [WiX 3.14.1 binaries](https://github.com/wixtoolset/wix3/releases/tag/wix3141rtm). The MSI is written to build. Increment Product Version in installer/Product.wxs for each release.
