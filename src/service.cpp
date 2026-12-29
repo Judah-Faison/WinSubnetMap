@@ -29,12 +29,14 @@ static std::string ip(U n) {
     return buf;
 }
 struct Rule { GUID id; Prefix alias; bool allow; };
-static std::vector<Rule> config() {
+static std::filesystem::path configPath() {
     wchar_t path[32768];
     auto len=GetModuleFileNameW(nullptr,path,32768);
     if (!len || len>=32768) throw std::runtime_error("Cannot locate executable");
-    std::ifstream f(std::filesystem::path(path).replace_filename(L"WinSubnetMap.conf"));
-    if (!f) throw std::runtime_error("Cannot open WinSubnetMap.conf");
+    return std::filesystem::path(path).replace_filename(L"WinSubnetMap.conf");
+}
+static std::vector<Rule> parse(std::istream& f) {
+
     std::vector<Rule> rules;
     std::string line;
     while (std::getline(f,line)) {
@@ -63,8 +65,70 @@ static std::vector<Rule> config() {
                 throw std::runtime_error("Duplicate adapter or overlapping aliases");
         rules.push_back(r);
     }
-    if (f.bad() || rules.empty()) throw std::runtime_error("Missing or unreadable mappings");
+    if (f.bad()) throw std::runtime_error("Missing or unreadable mappings");
     return rules;
+}
+static std::vector<Rule> config() {
+    auto path=configPath();
+    if (!std::filesystem::exists(path)) return {};
+    std::ifstream f(path);
+    if (!f) throw std::runtime_error("Cannot read WinSubnetMap.conf");
+    return parse(f);
+}
+static std::string identifier(GUID id) {
+    wchar_t buf[40]{};
+    StringFromGUID2(id,buf,40);
+    std::wstring w(buf);
+    return {w.begin(),w.end()};
+}
+static std::string prefix(Prefix p) {
+    return ip(p.base)+"/"+std::to_string(__builtin_popcount(p.mask));
+}
+static void edit(const std::wstring& adapter, const std::wstring& range, bool remove) {
+    GUID id{};
+    NET_LUID luid{};
+    if (adapter.size()==38 && adapter.front()=='{') {
+        if (FAILED(CLSIDFromString(adapter.c_str(),&id))) throw std::runtime_error("Invalid GUID");
+    } else if (ConvertInterfaceAliasToLuid(adapter.c_str(),&luid) ||
+               ConvertInterfaceLuidToGuid(&luid,&id))
+        throw std::runtime_error("Unknown interface. Use its Windows name or braced GUID.");
+    auto path=configPath();
+    auto tmp=path;
+    tmp+=L".tmp";
+    HANDLE file=CreateFileW(tmp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,
+                            FILE_ATTRIBUTE_NORMAL,nullptr);
+    if (file==INVALID_HANDLE_VALUE)
+        throw std::runtime_error("Cannot create config temporary file. Run as administrator and check for a pending edit.");
+    try {
+        auto rules=config();
+        bool found=false, allow=false;
+        std::ostringstream output;
+        for (const auto& r: rules) {
+            if (IsEqualGUID(id,r.id)) { found=true; allow=r.allow; continue; }
+            output<<identifier(r.id)<<" "<<prefix(r.alias)<<(r.allow?" on\n":" off\n");
+        }
+        if (remove && !found) throw std::runtime_error("No mapping for this adapter");
+        if (!remove) {
+            if (range.find_first_not_of(L"0123456789./")!=std::wstring::npos)
+                throw std::runtime_error("Expected an IPv4 network in CIDR notation");
+            output<<identifier(id)<<" "<<std::string(range.begin(),range.end())<<(allow?" on\n":" off\n");
+        }
+        auto data=output.str();
+        std::istringstream check(data);
+        parse(check);
+        DWORD written=0;
+        if (data.size()>MAXDWORD || !WriteFile(file,data.data(),DWORD(data.size()),&written,nullptr) ||
+            written!=data.size() || !FlushFileBuffers(file)) throw std::runtime_error("Write failed");
+        CloseHandle(file);
+        file=INVALID_HANDLE_VALUE;
+        if (!MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
+            throw std::runtime_error("Cannot replace configuration. Retry when file is unlocked.");
+    } catch (...) {
+        if (file!=INVALID_HANDLE_VALUE) CloseHandle(file);
+        DeleteFileW(tmp.c_str());
+        throw;
+    }
+    std::cout<<(remove?"Removed ":"Saved ")<<identifier(id)<<"\n";
 }
 static std::vector<Mapping> snapshot(const std::vector<Rule>& rules) {
     PMIB_UNICASTIPADDRESS_TABLE raw=nullptr;
@@ -72,26 +136,38 @@ static std::vector<Mapping> snapshot(const std::vector<Rule>& rules) {
         throw std::runtime_error("Cannot enumerate IPv4 addresses");
     std::unique_ptr<MIB_UNICASTIPADDRESS_TABLE,decltype(&FreeMibTable)> table(raw,FreeMibTable);
     std::vector<Mapping> result;
+    if (rules.empty()) logLine("No mappings configured. Use map <adapter> <network/prefix>.");
     for (auto& rule:rules) {
+        std::string label=identifier(rule.id)+" -> "+prefix(rule.alias);
         NET_LUID luid{};
         MIB_IF_ROW2 adapter{};
-        if (ConvertInterfaceGuidToLuid(&rule.id,&luid)!=NO_ERROR) continue;
+        if (ConvertInterfaceGuidToLuid(&rule.id,&luid)!=NO_ERROR) {
+            logLine(label+" waiting: adapter absent"); continue;
+        }
         adapter.InterfaceLuid=luid;
-        if (GetIfEntry2(&adapter)!=NO_ERROR || adapter.OperStatus!=IfOperStatusUp) continue;
+        if (GetIfEntry2(&adapter)!=NO_ERROR) { logLine(label+" waiting: adapter unavailable"); continue; }
+        char alias[1024]{};
+        if (WideCharToMultiByte(CP_UTF8,0,adapter.Alias,-1,alias,sizeof alias,nullptr,nullptr))
+            label=std::string(alias)+" -> "+prefix(rule.alias);
+        if (adapter.OperStatus!=IfOperStatusUp) { logLine(label+" waiting: offline"); continue; }
+        std::string reason="no usable IPv4 address";
         bool found=false;
         for (ULONG i=0;i<raw->NumEntries;++i) {
             auto& a=raw->Table[i];
             if (a.InterfaceLuid.Value!=luid.Value || a.DadState!=IpDadStatePreferred ||
                 a.SkipAsSource || a.OnLinkPrefixLength<1 || a.OnLinkPrefixLength>32) continue;
             U mask=0xffffffffu<<(32-a.OnLinkPrefixLength);
-            if (mask!=rule.alias.mask) continue;
-            if (found) throw std::runtime_error("Multiple matching addresses on one adapter");
             U local=ntohl(a.Address.Ipv4.sin_addr.S_un.S_addr);
+            if ((local>>16)==0xa9fe) { reason="link-local address"; continue; }
+            if (mask!=rule.alias.mask) { reason="physical "+prefix({local&mask,mask})+" has a different prefix length"; continue; }
+            if (found) {
+                result.pop_back(); found=false; reason="multiple matching addresses"; break;
+            }
             result.push_back({a.InterfaceIndex,local,{local&mask,mask},rule.alias,rule.allow});
             found=true;
         }
+        logLine(label+(found?" matched (monitor only)":" waiting: "+reason));
     }
-    if (result.size()!=rules.size()) throw std::runtime_error("Waiting for all configured adapters and matching addresses");
     validate(result);
     return result;
 }
@@ -117,22 +193,27 @@ static void status(DWORD state,DWORD err=0) {
 static DWORD monitor() {
     HANDLE subs[3]{};
     DWORD err=NO_ERROR;
+    HANDLE watch=INVALID_HANDLE_VALUE;
     try {
-        const auto rules=config();
+        watch=FindFirstChangeNotificationW(configPath().parent_path().c_str(),FALSE,
+            FILE_NOTIFY_CHANGE_FILE_NAME|FILE_NOTIFY_CHANGE_LAST_WRITE);
+        if (watch==INVALID_HANDLE_VALUE) throw std::runtime_error("Cannot watch configuration");
         if ((err=NotifyUnicastIpAddressChange(AF_INET,onAddress,nullptr,FALSE,&subs[0])) ||
             (err=NotifyIpInterfaceChange(AF_INET,onInterface,nullptr,FALSE,&subs[1])) ||
             (err=NotifyRouteChange2(AF_INET,onRoute,nullptr,FALSE,&subs[2])))
             throw std::runtime_error("Cannot subscribe to network changes");
         status(SERVICE_RUNNING);
-        HANDLE events[]={stopEvent,changed};
+        HANDLE events[]={stopEvent,changed,watch};
         std::unique_ptr<Flows> flows;
         for (;;) {
-            DWORD w=WaitForMultipleObjects(2,events,FALSE,INFINITE);
+            DWORD w=WaitForMultipleObjects(3,events,FALSE,INFINITE);
             if (w==WAIT_OBJECT_0) break;
-            if (w!=WAIT_OBJECT_0+1) { err=GetLastError(); break; }
+            if (w==WAIT_OBJECT_0+2) {
+                if (!FindNextChangeNotification(watch)) { err=GetLastError(); break; }
+            } else if (w!=WAIT_OBJECT_0+1) { err=GetLastError(); break; }
             flows.reset();
             try {
-                auto maps=snapshot(rules);
+                auto maps=snapshot(config());
                 flows=std::make_unique<Flows>(maps,65536);
                 for (auto& m:maps)
                     logLine("Monitor only: if="+std::to_string(m.index)+" local="+ip(m.local)+
@@ -145,6 +226,7 @@ static DWORD monitor() {
         logLine(e.what());
         if (!err) err=ERROR_INVALID_DATA;
     }
+    if (watch!=INVALID_HANDLE_VALUE) FindCloseChangeNotification(watch);
     status(SERVICE_STOP_PENDING);
     for (auto h:subs) if (h) CancelMibChangeNotify2(h);
     return err;
@@ -160,9 +242,41 @@ static BOOL WINAPI interrupt(DWORD code) {
     if (code!=CTRL_C_EVENT && code!=CTRL_BREAK_EVENT) return FALSE;
     SetEvent(stopEvent); return TRUE;
 }
-int main(int argc,char** argv) {
-    consoleMode=argc==2 && std::string(argv[1])=="--console";
-    if (argc!=1 && !consoleMode) return ERROR_INVALID_PARAMETER;
+static int command(int argc,wchar_t** argv) {
+    const std::wstring cmd=argv[1];
+    if (cmd==L"map" && argc==4) edit(argv[2],argv[3],false);
+    else if (cmd==L"unmap" && argc==3) edit(argv[2],L"",true);
+    else if (cmd==L"status" && argc==2) {
+        auto manager=OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT);
+        auto svc=manager?OpenServiceW(manager,name,SERVICE_QUERY_STATUS):nullptr;
+        SERVICE_STATUS state{};
+        bool known=svc && QueryServiceStatus(svc,&state);
+        std::cerr<<"Service: "<<(!known?"unknown":state.dwCurrentState==SERVICE_RUNNING?"running":
+            state.dwCurrentState==SERVICE_STOPPED?"stopped":"transitioning or paused")<<"\n";
+        if (svc) CloseServiceHandle(svc);
+        if (manager) CloseServiceHandle(manager);
+        snapshot(config());
+    } else {
+        std::cout<<"WinSubnetMap (monitor only)\n"
+            "  map <adapter> <network/prefix>  Save or replace one rule (admin)\n"
+            "  unmap <adapter>                Remove one rule (admin)\n"
+            "  status                         Show service state and current matches\n"
+            "  --console                      Monitor until Ctrl+C\n";
+        return cmd==L"--help" || cmd==L"help" ? 0 : 2;
+    }
+    return 0;
+}
+int wmain(int argc,wchar_t** argv) {
+    consoleMode=argc>1;
+    if (consoleMode && !(argc==2 && std::wstring(argv[1])==L"--console")) {
+        WSADATA data{};
+        if (WSAStartup(MAKEWORD(2,2),&data)) return 1;
+        int result=1;
+        try { result=command(argc,argv); }
+        catch (const std::exception& e) { std::cerr<<e.what()<<"\n"; }
+        WSACleanup();
+        return result;
+    }
     stopEvent=CreateEventW(nullptr,TRUE,FALSE,nullptr);
     changed=CreateEventW(nullptr,FALSE,TRUE,nullptr);
     if (!stopEvent || !changed) return ERROR_NOT_ENOUGH_MEMORY;
@@ -180,3 +294,5 @@ int main(int argc,char** argv) {
     WSACleanup();
     return err;
 }
+
+

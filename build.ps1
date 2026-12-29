@@ -3,7 +3,7 @@ $ErrorActionPreference = "Stop"
 $compiler = "C:\raylib\w64devkit\bin\g++.exe"
 $flags = @("-std=c++17","-O2","-Wall","-Wextra","-static","-m64")
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-& $compiler @flags "$PSScriptRoot\src\service.cpp" -o "$OutDir\WinSubnetMap.exe" -liphlpapi -lws2_32 -lole32 -ladvapi32
+& $compiler @flags -municode "$PSScriptRoot\src\service.cpp" -o "$OutDir\WinSubnetMap.exe" -liphlpapi -lws2_32 -lole32 -ladvapi32
 if ($LASTEXITCODE) { throw "Service compilation failed" }
 if ($IncludeDir) {
     $hash = (Get-FileHash (Join-Path $IncludeDir "windivert.h") -Algorithm SHA256).Hash

@@ -8,11 +8,16 @@ Run build.ps1 in PowerShell with w64devkit at C:\raylib\w64devkit. The default b
 
 ## Mapping monitor
 
-Copy WinSubnetMap.conf.example to WinSubnetMap.conf beside the executable. Replace the example GUIDs with InterfaceGuid values from Get-NetAdapter and set nonoverlapping virtual networks. Use one row per adapter. Restart to reload edits. The last column is the proposed LAN initiation policy, currently used only by the in-memory model.
+Setup starts the monitor automatically under Local Service. With no configuration it waits. Open an administrator Command Prompt in the installation folder. For example, for two /16 physical networks:
 
-Run WinSubnetMap.exe --console for status on stderr. Ctrl+C stops the monitor. Without arguments the binary expects the Windows Service Control Manager under service name WinSubnetMap and emits debug output. No installer is included. Keep the executable and configuration in a trusted administrator-controlled directory if used as a service.
+    cd /d "%ProgramFiles%\WinSubnetMap"
+    WinSubnetMap map Wi-Fi 10.12.0.0/16
+    WinSubnetMap map Ethernet 10.13.0.0/16
+    WinSubnetMap status
 
-The monitor waits for all configured interfaces to be up, each with one preferred, source-eligible address matching its virtual prefix length. It discards the entire flow generation on address, route or interface notifications. This conservative behavior can interrupt unrelated flows once a live backend exists and needs review before deployment. Virtual overlap checks currently cover configured networks only.
+Choose virtual ranges that do not overlap physical or routed networks. Use quotes around names with spaces. Each map replaces the rule for that adapter and preserves its LAN initiation setting (default off). Use WinSubnetMap unmap Ethernet to remove one rule. A braced adapter GUID also works. CLI edits rewrite WinSubnetMap.conf beside the binary, removing comments. The monitor watches the directory and reloads changes without a restart. WinSubnetMap --console prints updates until Ctrl+C.
+
+Status reports the Windows service state plus an independent snapshot of current matches. Each adapter waits independently while absent, offline, link-local only, ambiguous or missing a preferred source address of the requested prefix length. A /24 physical network does not match a /16 rule. The monitor rebuilds its empty flow table on changes. It does not configure forwarding or change network settings. Overlap validation currently covers configured active networks only.
 
 ## Optional observation
 
@@ -35,6 +40,7 @@ See docs/feasibility.md and docs/windivert-review.md in the repository for desig
 
 ## Windows installer
 
-The x64 MSI installs the service, observer, sample configuration, README and license under Program Files\WinSubnetMap. Administrator access is required. The service runs as Local Service with manual startup. Setup does not start it. Copy and edit the example as described above with administrator rights, then start WinSubnetMap from Services. No WinDivert driver or DLL is installed. Uninstall via Windows Apps. The installer leaves your custom WinSubnetMap.conf in place. Upgrades stop the service and require a manual restart.
+The x64 MSI installs the service, observer, sample configuration, README and license under Program Files\WinSubnetMap. Administrator access is required. The monitor starts at installation and at boot. Existing WinSubnetMap.conf files are preserved. No WinDivert driver or DLL is installed. Uninstall via Windows Apps. The installer leaves your custom WinSubnetMap.conf in place. Close any running console instances before upgrading.
 
 To package, first build both binaries with build.ps1 -IncludeDir pointing to the header directory. Then run package.ps1 -WixBin pointing to the extracted [WiX 3.14.1 binaries](https://github.com/wixtoolset/wix3/releases/tag/wix3141rtm). The MSI is written to build. Increment Product Version in installer/Product.wxs for each release.
+
