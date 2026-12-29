@@ -1,0 +1,4 @@
+# InterfaceGuid  virtual IPv4 network  allow LAN initiation (on/off)
+# Replace these placeholders with actual adapter GUIDs. Remove unused rows.
+{11111111-1111-1111-1111-111111111111} 10.80.1.0/24 off
+{22222222-2222-2222-2222-222222222222} 10.80.2.0/24 off
