@@ -1,6 +1,10 @@
-# WinSubnetMap 0.1.2
+# WinSubnetMap 0.1.3
 
-Experimental Windows x64 IPv4 subnet monitor and opt-in NAT. Unsigned, untested lab build. Do not rely on it for isolation. Close console processes before upgrading. Setup starts the Local Service monitor and preserves WinSubnetMap.conf. It does not configure routes, firewall rules or Windows forwarding.
+Local Windows x64 gateway candidate. Untested. Use an isolated lab with console access. This release supports **one selected LAN** and local applications, optionally with a client network on a separate adapter. The MSI starts a LocalSystem service. NAT is disabled on a clean installation. Enabling it loads WinDivert and creates temporary routing and filtering state. The service never enables Windows IP forwarding or changes firewall profiles.
+
+## Portable local test
+
+From the build directory beside WinDivert.dll and WinDivert64.sys, run WinSubnetMap.exe run Wi-Fi 10.32.4.0/24 in an elevated console. This uses no application installer, configuration file or saved service policy. WinDivert still loads its driver. Keep the console open. Ctrl+C ends the session and requests route cleanup. Do not run alongside another gateway session.
 
 ## Administrator Command Prompt
 
@@ -8,23 +12,34 @@ Experimental Windows x64 IPv4 subnet monitor and opt-in NAT. Unsigned, untested 
     WinSubnetMap version
     WinSubnetMap map Wi-Fi 10.12.0.0/16
     WinSubnetMap map Ethernet 10.13.0.0/16
-    WinSubnetMap status
-
-Each reservation must be disjoint from other reservations and existing networks. For 192.168.12.229/24 on Wi-Fi the effective alias is 10.12.12.0/24. Only this slice is active. A physical network larger than the reservation, link-local addressing, ambiguity or an offline adapter leaves that rule waiting. Use unmap followed by the adapter name to remove a rule. Edits rewrite the configuration without comments. The monitor reloads on changes. Status calculates current matches independently. Use --console to observe updates.
-
-## Experimental live session
-
     WinSubnetMap enable Wi-Fi
+    WinSubnetMap status
+    WinSubnetMap stats
+    WinSubnetMap disable
 
-Requires administrator privileges. Loads the bundled WinDivert driver. Keep the console open. Ctrl+C disables the session. Counters print every five seconds. Stop before editing configuration. Network change notifications end the session and require manual re-enabling. Only one foreground session should run. The service itself never enables NAT.
+Map saves a GUID and a virtual reservation in WinSubnetMap.conf next to the executable. Quote adapter names containing spaces. Use unmap followed by the adapter name to remove a rule. Disable before removing an enabled rule. CLI edits rewrite the file without comments. The trailing on/off field is reserved and does not authorize LAN-initiated connections. The --console command watches mapping discovery only.
 
-Use only on isolated test links. Local applications need an existing route to the alias. Only the selected active slice is intercepted. Traffic to inactive aliases is outside the filter. Choose a known reachable physical peer other than the Windows machine. For example, compare ping to 192.168.12.50 and 10.12.12.50 if .50 is a known peer. Verify both wires independently. A route lookup is not a delivery guarantee.
+For 192.168.12.229/24 on Wi-Fi, the active slice is 10.12.12.0/24. A larger physical network than the reservation, link-local addressing, ambiguity or a disconnected link leaves a rule waiting. Inactive slices are outside interception. Use dedicated reservations disjoint from other networks, including aggregate routes. Only unicast host ranges through /30 are eligible for NAT.
 
-Optional transit syntax is enable LAN-adapter client-adapter client-IPv4. It requires existing Windows forwarding and routes toward the alias via the selected LAN and back to the client via the specified client adapter. No VPN integration is required. Only use with a trusted isolated client link. Forward capture exposes the destination index, not authenticated ingress. The client address and return route checks cannot prevent spoofing. Do not enable on untrusted networks. See docs/windivert-review.md for filtering limitations.
+Enable and disable update the machine policy in HKLM\SOFTWARE\WinSubnetMap. The service reconciles it within about two seconds and after network notifications. Check status for actual activation. Closing the shell does not disable NAT. Policy survives reboot. Uninstallation removes policy and leaves the mapping file. Session counters reset on reactivation. The volatile Runtime subkey contains the last service report.
 
-Live translation uses the LAN adapter address, exclusive TCP/UDP port binds and a 2048-entry table. Echo IDs are preserved. Conflicts, fragments and unsupported request protocols are dropped for intercepted aliases. State is tuple and timeout based, not full TCP tracking. No ICMP error translation, unsolicited LAN initiation, broadcast or multicast support. Active overlapping mapped links are refused. Direct physical traffic matching the same echo tuple may be ambiguous. Stopping loses state. The optional Observe.exe prints packet metadata and requires a loaded driver.
+## Routed mode
+
+    WinSubnetMap enable Wi-Fi campground 10.11.11.2
+    WinSubnetMap enable Wi-Fi campground 10.11.11.0/24
+
+These are alternatives. A single IP selects one client. A CIDR allows multiple clients on the designated interface. Each enable replaces the previous policy. Routed mode includes local access. Windows IPv4 forwarding on the client adapter must already be configured separately. Clients need a route to the virtual slice through the Windows gateway, and Windows needs a return route for each client through the named interface. Use authenticated, trusted client links. Source address checks cannot distinguish spoofing on that link.
+
+The gateway installs a dynamic Windows Filtering Platform inbound block for unexpected alias arrivals, opens WinDivert filters, then creates a temporary alias route via the IPv4 gateway of the selected LAN. It refuses existing competing exact or more-specific routes and ambiguous LANs. Route lifetime is requested as 90 seconds with 30-second renewals. Normal shutdown attempts to remove only the matching route. A changed mapping, failed worker or lost dependency triggers reevaluation and discards affected state. Changes can interrupt connections.
+
+## Limits
+
+Only IPv4 TCP, UDP and echo requests with matching replies. The gateway uses the LAN address, exclusive port reservations and translated echo identifiers. Maximum 4096 entries. Timeouts and TCP flag tracking are not a full TCP state machine. No fragment translation, ICMP error translation, unsolicited LAN initiation, simultaneous mapped LAN forwarding or identical physical network support. Windows routing outside active aliases is not controlled. Route checks cannot guarantee physical delivery. Filter ordering, conflict handling, crash cleanup and isolation require lab verification. Do not rely on this candidate as a firewall.
+
+See [Windows 11 lab checklist](docs/windows-11-lab.md). Observe.exe prints matching packet metadata with an already loaded driver.
 
 ## Build and licensing
+
 
 Use the official [WinDivert 2.2.2-A archive](https://github.com/basil00/WinDivert/releases/download/v2.2.2/WinDivert-2.2.2-A.zip) with SHA-256 63CB41763BB4B20F600B6DE04E991A9C2BE73279E317D4D82F237B150C5F3F15. Extract it. Run build.ps1 -WinDivert pointing at the extracted folder containing x64 and include. Uses C:\raylib\w64devkit. Run package.ps1 -WixBin pointing at WiX 3.14.1 binaries. Output is under build.
 

@@ -191,6 +191,7 @@ static void status(DWORD state,DWORD err=0) {
     }
     if (scm) SetServiceStatus(scm,&s);
 }
+#include "gateway.hpp"
 static DWORD monitor() {
     HANDLE subs[3]{};
     DWORD err=NO_ERROR;
@@ -205,23 +206,42 @@ static DWORD monitor() {
             throw std::runtime_error("Cannot subscribe to network changes");
         status(SERVICE_RUNNING);
         HANDLE events[]={stopEvent,changed,watch};
-        std::unique_ptr<Flows> flows;
+        std::unique_ptr<gateway::Active> active;
+        std::string last;
+        Tick retry=0;
         for (;;) {
-            DWORD w=WaitForMultipleObjects(3,events,FALSE,INFINITE);
+            DWORD w=WaitForMultipleObjects(3,events,FALSE,consoleMode?INFINITE:2000);
             if (w==WAIT_OBJECT_0) break;
             if (w==WAIT_OBJECT_0+2) {
                 if (!FindNextChangeNotification(watch)) { err=GetLastError(); break; }
-            } else if (w!=WAIT_OBJECT_0+1) { err=GetLastError(); break; }
-            flows.reset();
+            } else if (w!=WAIT_OBJECT_0+1 && w!=WAIT_TIMEOUT) { err=GetLastError(); break; }
+            std::string report="disabled";
             try {
-                auto maps=snapshot(config());
-                flows=std::make_unique<Flows>(maps,65536);
-                for (auto& m:maps)
-                    logLine("Monitor only: if="+std::to_string(m.index)+" local="+ip(m.local)+
-                        " physical="+ip(m.physical.base)+" alias="+ip(m.alias.base)+
-                        " LAN initiation="+(m.allowLan?"on":"off"));
-            } catch (const std::runtime_error& e) { logLine(e.what()); }
-              catch (const std::invalid_argument& e) { logLine(e.what()); }
+                auto spec=consoleMode?std::string{}:gateway::read(gateway::key,L"Policy");
+                if(spec.empty()) active.reset();
+                if(consoleMode || !spec.empty()) {
+                    auto rules=config();
+                    auto maps=snapshot(rules);
+                    if(consoleMode) continue;
+                    auto plan=gateway::resolve(spec,rules,maps);
+                    if(active && !active->plan.same(plan)) active.reset();
+                    if(active) policy::checkRoutes(plan.m,&active->route);
+                    if(!active) {
+                        if(GetTickCount64()<retry) continue;
+                        active=std::make_unique<gateway::Active>(plan);
+                    }
+                    report=active->report();
+                }
+            } catch(const std::exception& e) {
+                active.reset();
+                retry=GetTickCount64()+1500;
+                report=std::string("waiting: ")+e.what();
+                logLine(report);
+            }
+            if(!consoleMode && report!=last) {
+                gateway::write(gateway::runtime,L"State",report,true);
+                last=report;
+            }
         }
     } catch (const std::exception& e) {
         logLine(e.what());
@@ -243,20 +263,45 @@ static BOOL WINAPI interrupt(DWORD code) {
     if (code!=CTRL_C_EVENT && code!=CTRL_BREAK_EVENT) return FALSE;
     SetEvent(stopEvent); return TRUE;
 }
-#include "live.hpp"
+
+// Local-only, transient gateway. No SCM registration, saved policy or config edits.
+static int runLocal(const wchar_t* adapterName,const wchar_t* reservation) {
+    auto id=gateway::adapter(adapterName);
+    std::wstring range(reservation);
+    if(range.find_first_not_of(L"0123456789./")!=std::wstring::npos)
+        throw std::runtime_error("Expected IPv4 network/prefix");
+    auto spec=identifier(id);
+    std::istringstream row(spec+" "+std::string(range.begin(),range.end())+" off");
+    auto rules=parse(row);
+    auto plan=gateway::resolve(spec,rules,snapshot(rules));
+    stopEvent=CreateEventW(nullptr,TRUE,FALSE,nullptr);
+    changed=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+    if(!stopEvent || !changed || !SetConsoleCtrlHandler(interrupt,TRUE))
+        throw std::runtime_error("Cannot initialize console controls");
+    gateway::Active active(plan);
+    std::cerr<<"Foreground only. Ctrl+C stops NAT and removes the temporary route.\n";
+    HANDLE events[]={stopEvent,changed};
+    for(;;) {
+        std::cerr<<active.report()<<"\n";
+        DWORD w=WaitForMultipleObjects(2,events,FALSE,2000);
+        if(w==WAIT_OBJECT_0) return 0;
+        if(w!=WAIT_TIMEOUT) throw std::runtime_error("Gateway worker stopped");
+        auto current=gateway::resolve(spec,rules,snapshot(rules));
+        if(!plan.same(current)) throw std::runtime_error("Link changed, stopping");
+        policy::checkRoutes(plan.m,&active.route);
+    }
+}
 static int command(int argc,wchar_t** argv) {
     const std::wstring cmd=argv[1];
-    if (cmd==L"version") { std::cout<<"0.1.2\n"; return 0; }
-    if (cmd==L"enable" && (argc==3 || argc==5)) {
-        stopEvent=CreateEventW(nullptr,TRUE,FALSE,nullptr);
-        changed=CreateEventW(nullptr,FALSE,FALSE,nullptr);
-        if (!stopEvent || !changed) return 1;
-        SetConsoleCtrlHandler(interrupt,TRUE);
-        return enable(argc,argv);
+    if (cmd==L"run" && argc==4) return runLocal(argv[2],argv[3]);
+    if (cmd==L"version") { std::cout<<"0.1.3\n"; return 0; }
+    if ((cmd==L"enable" && (argc==3 || argc==5)) || (cmd==L"disable" && argc==2)) {
+        gateway::configure(argc,argv);
+        return 0;
     }
     if (cmd==L"map" && argc==4) edit(argv[2],argv[3],false);
     else if (cmd==L"unmap" && argc==3) edit(argv[2],L"",true);
-    else if (cmd==L"status" && argc==2) {
+    else if ((cmd==L"status" || cmd==L"stats") && argc==2) {
         auto manager=OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT);
         auto svc=manager?OpenServiceW(manager,name,SERVICE_QUERY_STATUS):nullptr;
         SERVICE_STATUS state{};
@@ -265,9 +310,13 @@ static int command(int argc,wchar_t** argv) {
             state.dwCurrentState==SERVICE_STOPPED?"stopped":"transitioning or paused")<<"\n";
         if (svc) CloseServiceHandle(svc);
         if (manager) CloseServiceHandle(manager);
-        snapshot(config());
+        auto spec=gateway::read(gateway::key,L"Policy");
+        std::cerr<<"Requested: "<<(spec.empty()?"disabled":spec)<<"\n";
+        if(known && state.dwCurrentState==SERVICE_RUNNING)
+            std::cerr<<"Gateway: "<<gateway::read(gateway::runtime,L"State")<<"\n";
+        if(cmd==L"status") snapshot(config());
     } else {
-        std::cout<<"WinSubnetMap 0.1.2\n  version\n  enable <LAN> [client-adapter client-IP]  Experimental, Ctrl+C stops\n"
+        std::cout<<"WinSubnetMap 0.1.3\n  version\n  run <LAN> <network/prefix>      Foreground only (admin)\n  enable <LAN> [client-adapter client-IP-or-CIDR]  Persistent NAT (admin)\n  disable                        Disable persistent NAT (admin)\n  stats                          Show gateway counters\n"
             "  map <adapter> <network/prefix>  Save or replace one rule (admin)\n"
             "  unmap <adapter>                Remove one rule (admin)\n"
             "  status                         Show service state and current matches\n"
@@ -304,6 +353,3 @@ int wmain(int argc,wchar_t** argv) {
     WSACleanup();
     return err;
 }
-
-
-
