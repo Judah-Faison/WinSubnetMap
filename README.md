@@ -1,21 +1,44 @@
 # WinSubnetMap 0.1.3
 
-Local Windows x64 gateway candidate. Untested. Use an isolated lab with console access. This release supports **one selected LAN** and local applications, optionally with a client network on a separate adapter. The MSI starts a LocalSystem service. NAT is disabled on a clean installation. Enabling it loads WinDivert and creates temporary routing and filtering state. The service never enables Windows IP forwarding or changes firewall profiles.
+Local development build for Windows 10/11 x64. Single active LAN. Experimental, for trusted lab networks. Windows IP forwarding is never changed by the program.
 
-## Portable local test
+## Split development mode
 
-From the build directory beside WinDivert.dll and WinDivert64.sys, run WinSubnetMap.exe run Wi-Fi 10.32.4.0/24 in an elevated console. This uses no application installer, configuration file or saved service policy. WinDivert still loads its driver. Keep the console open. Ctrl+C ends the session and requests route cleanup. Do not run alongside another gateway session.
+Build the service and installer once on JUDAH. From a normal PowerShell terminal in the repo, adjust the WinDivert and WiX paths if necessary.
 
-## Administrator Command Prompt
+    .\build.ps1 -WinDivert ..\wd\WinDivert-2.2.2-A -OutDir "$PWD\build\devhost"
+    .\package.ps1 -WixBin ..\wix -BuildDir build\devhost
+    .\install-dev.ps1 -Adapter Wi-Fi -Prefix 10.10.13.0/24
 
+Approve the Windows Installer prompt locally. Only the development installer command provisions the local account SID, LAN GUID and private test reservation. Launching the MSI without these properties leaves the engine channel disabled. Use a trusted admin-controlled installation folder. Reinstalling removes prior gateway registry policy. Host, driver or authorization changes require administrator approval. No Windows app is launched remotely at login.
+
+Routine engine builds and runs use a normal terminal:
+
+    .\build-engine.ps1
+    .\build\engine\WinSubnetMap.exe run Wi-Fi 10.10.13.0/24
+
+Use Ctrl+C to stop. In a second terminal use:
+
+    .\build\engine\WinSubnetMap.exe status
+    .\build\engine\WinSubnetMap.exe stats
+
+The run command selects the effective slice of the approved reservation. The LocalSystem service waits for the engine, validates the active adapter, installs the temporary route and filtering rules, and loads WinDivert. Status must show active before tests. Disconnecting tears down the mapping and resets flows. A lost link or host error can require relaunching the engine. Windows may keep a local broadcast /32. A terminated host can leave its temporary route for up to 90 seconds.
+
+The host never loads code from the build directory. A local-only named pipe grants data access to the configured Windows user and SYSTEM. Any program running as that user can request the approved mapping, inspect its flow metadata or deny translations. The host passes fixed-size packet metadata, never payloads. The engine tracks flow state, computes translated tuples and chooses lifetimes. The host validates both directions against independently held socket reservations, recomputes checksums and injects the packet. The channel cannot carry commands, file paths or arbitrary packets. Exchanges are serialized with timeouts. Throughput and isolation need further testing.
+
+To exercise two non-elevated restarts with the host idle, run tests\restart.ps1. Add -DnsTarget 10.10.13.1 only on a lab network where the mapped gateway answers DNS. The test terminates only the engines it starts. Run .\tests\offline.ps1 to build and check the engine and a dedicated local pipe without network access or elevation.
+
+## Legacy administrator mode
+
+The previous privileged console and standalone service policy are retained in WinSubnetMapHost.exe. A saved administrator policy takes precedence over development sessions. Disable it before using the unprivileged engine. The following examples use an administrator Command Prompt.
     cd /d "%ProgramFiles%\WinSubnetMap"
-    WinSubnetMap version
-    WinSubnetMap map Wi-Fi 10.12.0.0/16
-    WinSubnetMap map Ethernet 10.13.0.0/16
-    WinSubnetMap enable Wi-Fi
-    WinSubnetMap status
-    WinSubnetMap stats
-    WinSubnetMap disable
+    WinSubnetMapHost version
+    WinSubnetMapHost map Wi-Fi 10.12.0.0/16
+    WinSubnetMapHost map Ethernet 10.13.0.0/16
+    WinSubnetMapHost enable Wi-Fi
+    WinSubnetMapHost status
+    WinSubnetMapHost stats
+    WinSubnetMapHost disable
 
 Map saves a GUID and a virtual reservation in WinSubnetMap.conf next to the executable. Quote adapter names containing spaces. Use unmap followed by the adapter name to remove a rule. Disable before removing an enabled rule. CLI edits rewrite the file without comments. The trailing on/off field is reserved and does not authorize LAN-initiated connections. The --console command watches mapping discovery only.
 
@@ -25,8 +48,8 @@ Enable and disable update the machine policy in HKLM\SOFTWARE\WinSubnetMap. The 
 
 ## Routed mode
 
-    WinSubnetMap enable Wi-Fi campground 10.11.11.2
-    WinSubnetMap enable Wi-Fi campground 10.11.11.0/24
+    WinSubnetMapHost enable Wi-Fi campground 10.11.11.2
+    WinSubnetMapHost enable Wi-Fi campground 10.11.11.0/24
 
 These are alternatives. A single IP selects one client. A CIDR allows multiple clients on the designated interface. Each enable replaces the previous policy. Routed mode includes local access. Windows IPv4 forwarding on the client adapter must already be configured separately. Clients need a route to the virtual slice through the Windows gateway, and Windows needs a return route for each client through the named interface. Use authenticated, trusted client links. Source address checks cannot distinguish spoofing on that link.
 

@@ -122,8 +122,16 @@ struct Active {
     policy::Guard guard;
     live::Session session;
     policy::Route route; // removed before the interception handles close
-    explicit Active(Plan p):plan(p),session(p.m,p.clients) {
+    explicit Active(Plan p,ipc::Channel* engine=nullptr):plan(p),session(p.m,p.clients) {
         policy::checkRoutes(p.m,nullptr);
+        if(engine) {
+            if(p.ingress) throw std::runtime_error("Developer channel is local only");
+            ipc::Frame q{};
+            q.kind=ipc::hello; q.index=p.m.index; q.base=p.m.alias.base; q.mask=p.m.alias.mask;
+            q.physical=p.m.physical.base; q.local=p.m.local;
+            if(engine->ask(q).kind!=ipc::accept) throw std::runtime_error("Engine rejected mapping");
+            session.engine=engine;
+        }
         guard.install(p.m.alias,p.ingress);
         session.clientIndex=p.ingress;
         auto range=[](const char* field,Prefix subnet) {
@@ -151,6 +159,11 @@ struct Active {
             throw std::runtime_error("LAN gateway changed");
         route.verify();
         std::lock_guard<std::mutex> guardLock(session.lock);
+        if(session.engine) {
+            ipc::Frame q{};
+            q.kind=ipc::heartbeat;
+            if(session.engine->ask(q).kind!=ipc::accept) throw std::runtime_error("Engine unhealthy");
+        }
         session.sweep(GetTickCount64());
         return "active "+prefix(plan.m.alias)+" -> "+prefix(plan.m.physical)+
             (plan.ingress?" clients="+prefix(plan.clients):" local only")+

@@ -1,6 +1,7 @@
 #include <thread>
 #include <mutex>
 #include <atomic>
+#include "channel.hpp"
 #include <windivert.h>
 #undef __out
 #undef __in
@@ -19,6 +20,7 @@ struct Slot {
     bool established=false, closing=false;
 };
 struct Session {
+    ipc::Channel* engine=nullptr;
     Mapping m;
     Prefix clients;
     HANDLE network=INVALID_HANDLE_VALUE, forward=INVALID_HANDLE_VALUE;
@@ -112,6 +114,7 @@ struct Session {
             Port(tcp?tcp->DstPort:udp?udp->DstPort:0),v->Protocol};
         Tick now=GetTickCount64();
         Slot* slot=nullptr;
+        bool fresh=false;
         if(request) {
             U host=m.physicalHost(p.dst);
             if(!m.alias.contains(p.dst) || host==m.local || host==m.physical.base ||
@@ -128,13 +131,11 @@ struct Session {
             }
             if(!slot) {
                 if(tcp && (!tcp->Syn || tcp->Ack || tcp->Rst || tcp->Fin)) return false;
+                fresh=true;
                 slot=allocate(key,a.Network.IfIdx,transit);
                 if(!slot) return false;
             }
-            v->SrcAddr=htonl(m.local); v->DstAddr=htonl(host);
-            if(ic) memcpy(&ic->Body,&slot->wire,2);
-            if(tcp) tcp->SrcPort=slot->wire;
-            if(udp) udp->SrcPort=slot->wire;
+
         } else {
             if(a.Network.IfIdx!=m.index || p.dst!=m.local) return pass();
             auto found=reverse.find({p.protocol,ic?id:p.dport});
@@ -142,22 +143,49 @@ struct Session {
             slot=found->second;
             if(slot->until<=now || m.physicalHost(slot->original.dst)!=p.src ||
                 (!ic && slot->original.dport!=p.sport)) return ic?pass():false;
-            v->SrcAddr=htonl(slot->original.dst); v->DstAddr=htonl(slot->original.src);
-            if(ic) memcpy(&ic->Body,&slot->original.sport,2);
-            if(tcp) tcp->DstPort=slot->original.sport;
-            if(udp) udp->DstPort=slot->original.sport;
+
             if(slot->transit) {
                 if(v->TTL<=1 || !route(slot->original.src,clientIndex,false)) return false;
                 --v->TTL;
                 a.Outbound=1;
             } else a.Network.IfIdx=slot->originalIndex;
         }
-        if(tcp) {
-            if(!request && tcp->Syn && tcp->Ack) slot->established=true;
-            if(tcp->Fin || tcp->Rst) slot->closing=true;
+        // Reservations are the authority for return destinations. The engine
+        // never supplies packet data or a route, only a checked tuple and TTL.
+        U src=request?m.local:slot->original.dst;
+        U dst=request?m.physicalHost(p.dst):slot->original.src;
+        Port sp=request?slot->wire:(ic?slot->original.sport:p.sport);
+        Port dp=request?p.dport:(ic?0:slot->original.sport);
+        if(engine) {
+            ipc::Frame q{};
+            q.kind=ipc::packet;
+            if(request) q.flags|=ipc::request;
+            if(fresh) q.flags|=ipc::fresh;
+            if(tcp && tcp->Syn) q.flags|=ipc::syn;
+            if(tcp && tcp->Ack) q.flags|=ipc::ack;
+            if(tcp && tcp->Fin) q.flags|=ipc::fin;
+            if(tcp && tcp->Rst) q.flags|=ipc::rst;
+            q.src=p.src; q.dst=p.dst; q.sourcePort=p.sport; q.destPort=p.dport;
+            q.protocol=p.protocol; q.wire=slot->wire;
+            auto r=engine->ask(q);
+            if(r.kind!=ipc::accept || r.src!=src || r.dst!=dst ||
+               r.sourcePort!=sp || r.destPort!=dp || !r.lifetime ||
+               r.lifetime>(tcp?7200000u:udp?300000u:30000u)) return false;
+            slot->until=now+r.lifetime;
+            slot->closing=tcp && (slot->closing || tcp->Fin || tcp->Rst);
+            src=r.src; dst=r.dst; sp=Port(r.sourcePort); dp=Port(r.destPort);
+        } else {
+            if(tcp) {
+                if(!request && tcp->Syn && tcp->Ack) slot->established=true;
+                if(tcp->Fin || tcp->Rst) slot->closing=true;
+            }
+            slot->until=now+(ic?10000:udp?60000:tcp->Rst?1000:slot->closing?30000:
+                slot->established?7200000:60000);
         }
-        slot->until=now+(ic?10000:udp?60000:tcp->Rst?1000:slot->closing?30000:
-            slot->established?7200000:60000);
+        v->SrcAddr=htonl(src); v->DstAddr=htonl(dst);
+        if(ic) memcpy(&ic->Body,&sp,2);
+        if(tcp) { tcp->SrcPort=sp; tcp->DstPort=dp; }
+        if(udp) { udp->SrcPort=sp; udp->DstPort=dp; }
         if(!WinDivertHelperCalcChecksums(data,n,&a,0)) return false;
         if(!WinDivertSend(h,data,n,nullptr,&a)) { lastError=GetLastError(); return false; }
         if(request) ++sent; else ++replies;

@@ -7,7 +7,7 @@ $wix = (Resolve-Path $WixBin).Path
 $build = (Resolve-Path $BuildDir).Path
 Push-Location $PSScriptRoot
 try {
-    foreach ($name in "WinSubnetMap.exe","Observe.exe","WinDivert.dll","WinDivert64.sys","WinDivert-LICENSE.txt") {
+    foreach ($name in "WinSubnetMapHost.exe","WinSubnetMap.exe","Observe.exe","WinDivert.dll","WinDivert64.sys","WinDivert-LICENSE.txt") {
         if (!(Test-Path -LiteralPath (Join-Path $build $name) -PathType Leaf)) {
             throw "Build $name first with build.ps1 -WinDivert <distribution folder>"
         }

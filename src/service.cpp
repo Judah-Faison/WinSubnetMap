@@ -204,13 +204,19 @@ static DWORD monitor() {
             (err=NotifyIpInterfaceChange(AF_INET,onInterface,nullptr,FALSE,&subs[1])) ||
             (err=NotifyRouteChange2(AF_INET,onRoute,nullptr,FALSE,&subs[2])))
             throw std::runtime_error("Cannot subscribe to network changes");
+        ipc::Channel channel;
+        auto developer=consoleMode?std::string{}:gateway::read(gateway::key,L"Developer");
+        auto lan=gateway::read(gateway::key,L"TestAdapter");
+        auto range=gateway::read(gateway::key,L"TestPrefix");
+        bool enabled=!developer.empty() && !lan.empty() && !range.empty();
+        if(enabled) channel.listen(developer);
         status(SERVICE_RUNNING);
         HANDLE events[]={stopEvent,changed,watch};
         std::unique_ptr<gateway::Active> active;
         std::string last;
         Tick retry=0;
         for (;;) {
-            DWORD w=WaitForMultipleObjects(3,events,FALSE,consoleMode?INFINITE:2000);
+            DWORD w=WaitForMultipleObjects(3,events,FALSE,consoleMode?INFINITE:750);
             if (w==WAIT_OBJECT_0) break;
             if (w==WAIT_OBJECT_0+2) {
                 if (!FindNextChangeNotification(watch)) { err=GetLastError(); break; }
@@ -218,9 +224,24 @@ static DWORD monitor() {
             std::string report="disabled";
             try {
                 auto spec=consoleMode?std::string{}:gateway::read(gateway::key,L"Policy");
+                bool split=enabled && spec.empty();
+                if(active && (active->session.engine!=nullptr)!=split) active.reset();
+                if(!split) channel.reset();
+                if(split) {
+                    report="idle: awaiting local engine";
+                    if(channel.poll()) spec=lan;
+                }
                 if(spec.empty()) active.reset();
                 if(consoleMode || !spec.empty()) {
-                    auto rules=config();
+                    std::vector<Rule> rules;
+                    if(split) {
+                        std::istringstream row(lan+" "+range+" off");
+                        rules=parse(row);
+                        if(rules.size()!=1) throw std::runtime_error("Expected one approved mapping");
+                        auto p=rules.front().alias;
+                        if(p.mask<0xffff0000u || !((p.base>>24)==10 || (p.base>>16)==0xc0a8 ||
+                            (p.base>>20)==0xac1)) throw std::runtime_error("Expected private /16 through /30");
+                    } else rules=config();
                     auto maps=snapshot(rules);
                     if(consoleMode) continue;
                     auto plan=gateway::resolve(spec,rules,maps);
@@ -228,13 +249,14 @@ static DWORD monitor() {
                     if(active) policy::checkRoutes(plan.m,&active->route);
                     if(!active) {
                         if(GetTickCount64()<retry) continue;
-                        active=std::make_unique<gateway::Active>(plan);
+                        active=std::make_unique<gateway::Active>(plan,split?&channel:nullptr);
                     }
                     report=active->report();
                 }
             } catch(const std::exception& e) {
                 active.reset();
-                retry=GetTickCount64()+1500;
+                channel.reset();
+                retry=GetTickCount64()+750;
                 report=std::string("waiting: ")+e.what();
                 logLine(report);
             }
