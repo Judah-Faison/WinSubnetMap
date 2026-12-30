@@ -13,7 +13,7 @@ try {
         }
     }
     $license = (Get-Content LICENSE) -join "\par "
-    $intro = "Experimental NAT is disabled by default. Setup starts the LocalSystem gateway service and copies WinDivert 2.2.2 (LGPLv3). See WinDivert-LICENSE.txt. The enable command loads its driver."
+    $intro = "Fresh installations start with NAT disabled. Upgrades preserve saved gateway policy and development access. Setup starts the LocalSystem gateway service and copies WinDivert 2.2.2 (LGPLv3). See WinDivert-LICENSE.txt. The enable command loads its driver."
     $intro = $intro.Replace("\","\\")
     "{\rtf1\ansi{\fonttbl{\f0 Segoe UI;}}\f0\fs19\b $intro\b0\par\par $license}" |
         Set-Content "$build\license.rtf" -Encoding ascii

@@ -5,8 +5,40 @@
 #include <iphlpapi.h>
 #include <iostream>
 #include <string>
+#include <filesystem>
 #include "engine.hpp"
 using namespace ipc;
+
+// Keep the old CLI in one place. Never search PATH or request elevation.
+static int hostCommand() {
+    wchar_t path[32768];
+    DWORD n=GetModuleFileNameW(nullptr,path,32768);
+    if(!n || n>=32768) throw std::runtime_error("Cannot locate CLI executable");
+    auto host=std::filesystem::path(path).replace_filename(L"WinSubnetMapHost.exe");
+    std::wstring line=GetCommandLineW();
+    STARTUPINFOW startup{};
+    startup.cb=sizeof startup;
+    PROCESS_INFORMATION child{};
+    if(!CreateProcessW(host.c_str(),line.data(),nullptr,nullptr,TRUE,0,nullptr,nullptr,&startup,&child))
+        throw std::runtime_error("Cannot launch adjacent WinSubnetMapHost.exe (full build required): "+
+                                 std::to_string(GetLastError()));
+    CloseHandle(child.hThread);
+    DWORD code=1;
+    if(WaitForSingleObject(child.hProcess,INFINITE)==WAIT_OBJECT_0)
+        GetExitCodeProcess(child.hProcess,&code);
+    CloseHandle(child.hProcess);
+    return static_cast<int>(code);
+}
+
+static bool configured(const wchar_t* name) {
+    wchar_t value[512]{};
+    DWORD size=sizeof value;
+    auto err=RegGetValueW(HKEY_LOCAL_MACHINE,L"SOFTWARE\\WinSubnetMap",name,
+                          RRF_RT_REG_SZ,nullptr,value,&size);
+    if(err==ERROR_FILE_NOT_FOUND || err==ERROR_PATH_NOT_FOUND) return false;
+    if(err) throw std::runtime_error("Cannot read gateway configuration");
+    return value[0]!=0;
+}
 
 static int run(const wchar_t* adapter,const wchar_t* cidr) {
     NET_LUID luid{};
@@ -50,6 +82,11 @@ static int run(const wchar_t* adapter,const wchar_t* cidr) {
 int wmain(int argc,wchar_t** argv) {
     std::wstring cmd=argc>1?argv[1]:L"";
     try {
+        if(cmd==L"map" || cmd==L"unmap" || cmd==L"enable" || cmd==L"disable" || cmd==L"--console")
+            return hostCommand();
+        if(cmd==L"run" || cmd==L"stats" || cmd==L"status") {
+            if(!configured(L"Developer") || configured(L"Policy")) return hostCommand();
+        }
         if(cmd==L"version") { std::cout<<"0.1.3\n"; return 0; }
         if(cmd==L"status" || cmd==L"stats") {
             wchar_t value[512]{};
@@ -69,7 +106,10 @@ int wmain(int argc,wchar_t** argv) {
             if(WSAStartup(MAKEWORD(2,2),&data)) return 1;
             return run(argv[2],argv[3]);
         }
-        std::cout<<"WinSubnetMap 0.1.3\n  run <adapter> <approved-network/prefix>\n  status | stats | version\n";
-        return cmd==L"--help"?0:2;
+        std::cout<<"WinSubnetMap 0.1.3\n  run <adapter> <network/prefix>\n  status | stats | version | --console\n"
+                   "  map <adapter> <network/prefix> | unmap <adapter>\n"
+                   "  enable <LAN> [client-adapter client-IP-or-CIDR] | disable\n"
+                   "Administration requires the adjacent host executable and an elevated terminal.\n";
+        return cmd==L"--help" || cmd==L"help"?0:2;
     } catch(const std::exception& e) { std::cerr<<e.what()<<std::endl; return 1; }
 }

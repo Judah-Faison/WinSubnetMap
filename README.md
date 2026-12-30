@@ -4,13 +4,13 @@ Local development build for Windows 10/11 x64. Single active LAN. Experimental, 
 
 ## Split development mode
 
-Build the service and installer once on JUDAH. From a normal PowerShell terminal in the repo, adjust the WinDivert and WiX paths if necessary.
+Build the service and installer once on the development PC. From a normal PowerShell terminal in the repo, adjust the WinDivert and WiX paths if necessary.
 
     .\build.ps1 -WinDivert ..\wd\WinDivert-2.2.2-A -OutDir "$PWD\build\devhost"
     .\package.ps1 -WixBin ..\wix -BuildDir build\devhost
     .\install-dev.ps1 -Adapter Wi-Fi -Prefix 10.10.13.0/24
 
-Approve the Windows Installer prompt locally. Only the development installer command provisions the local account SID, LAN GUID and private test reservation. Launching the MSI without these properties leaves the engine channel disabled. Use a trusted admin-controlled installation folder. Reinstalling removes prior gateway registry policy. Host, driver or authorization changes require administrator approval. No Windows app is launched remotely at login.
+Approve the Windows Installer prompt locally. The development installer command provisions the local account SID, LAN GUID and private test reservation. A fresh MSI install without these properties leaves the engine channel disabled. Use a trusted admin-controlled installation folder. In-place upgrades preserve the saved gateway policy and existing development authorization. Explicit development installer arguments override the corresponding saved settings. An enabled policy may resume as soon as the service starts. Uninstalling before reinstalling removes the saved registry settings. Host, driver or authorization changes require administrator approval. No Windows app is launched remotely at login.
 
 Routine engine builds and runs use a normal terminal:
 
@@ -30,15 +30,16 @@ To exercise two non-elevated restarts with the host idle, run tests\restart.ps1.
 
 ## Legacy administrator mode
 
-The previous privileged console and standalone service policy are retained in WinSubnetMapHost.exe. A saved administrator policy takes precedence over development sessions. Disable it before using the unprivileged engine. The following examples use an administrator Command Prompt.
+The full build keeps the original WinSubnetMap command line. Administrative commands and --console start the adjacent WinSubnetMapHost.exe with the current privileges. The run, status and stats commands use the host on standard installations and when an administrator policy is active. Otherwise a development installation uses the unprivileged engine. A saved administrator policy takes precedence over development sessions. Disable it before using the unprivileged engine. The following examples use an administrator Command Prompt.
+
     cd /d "%ProgramFiles%\WinSubnetMap"
-    WinSubnetMapHost version
-    WinSubnetMapHost map Wi-Fi 10.12.0.0/16
-    WinSubnetMapHost map Ethernet 10.13.0.0/16
-    WinSubnetMapHost enable Wi-Fi
-    WinSubnetMapHost status
-    WinSubnetMapHost stats
-    WinSubnetMapHost disable
+    WinSubnetMap version
+    WinSubnetMap map Wi-Fi 10.12.0.0/16
+    WinSubnetMap map Ethernet 10.13.0.0/16
+    WinSubnetMap enable Wi-Fi
+    WinSubnetMap status
+    WinSubnetMap stats
+    WinSubnetMap disable
 
 Map saves a GUID and a virtual reservation in WinSubnetMap.conf next to the executable. Quote adapter names containing spaces. Use unmap followed by the adapter name to remove a rule. Disable before removing an enabled rule. CLI edits rewrite the file without comments. The trailing on/off field is reserved and does not authorize LAN-initiated connections. The --console command watches mapping discovery only.
 
@@ -48,8 +49,8 @@ Enable and disable update the machine policy in HKLM\SOFTWARE\WinSubnetMap. The 
 
 ## Routed mode
 
-    WinSubnetMapHost enable Wi-Fi campground 10.11.11.2
-    WinSubnetMapHost enable Wi-Fi campground 10.11.11.0/24
+    WinSubnetMap enable Wi-Fi campground 10.11.11.2
+    WinSubnetMap enable Wi-Fi campground 10.11.11.0/24
 
 These are alternatives. A single IP selects one client. A CIDR allows multiple clients on the designated interface. Each enable replaces the previous policy. Routed mode includes local access. Windows IPv4 forwarding on the client adapter must already be configured separately. Clients need a route to the virtual slice through the Windows gateway, and Windows needs a return route for each client through the named interface. Use authenticated, trusted client links. Source address checks cannot distinguish spoofing on that link.
 
@@ -59,7 +60,7 @@ The gateway installs a dynamic Windows Filtering Platform inbound block for unex
 
 Only IPv4 TCP, UDP and echo requests with matching replies. The gateway uses the LAN address, exclusive port reservations and translated echo identifiers. Maximum 4096 entries. Timeouts and TCP flag tracking are not a full TCP state machine. No fragment translation, ICMP error translation, unsolicited LAN initiation, simultaneous mapped LAN forwarding or identical physical network support. Windows routing outside active aliases is not controlled. Route checks cannot guarantee physical delivery. Filter ordering, conflict handling, crash cleanup and isolation require lab verification. Do not rely on this candidate as a firewall.
 
-See [Windows 11 lab checklist](docs/windows-11-lab.md). Observe.exe prints matching packet metadata with an already loaded driver.
+See the [implementation backlog](docs/backlog.md) and [Windows 11 lab checklist](docs/windows-11-lab.md). Observe.exe prints matching packet metadata with an already loaded driver.
 
 ## Build and licensing
 

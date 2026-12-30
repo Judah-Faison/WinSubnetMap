@@ -7,6 +7,23 @@
     <Property Id="TESTADAPTER" Secure="yes" />
     <Property Id="TESTPREFIX" Secure="yes" />
     <Property Id="DEVSID" Secure="yes" />
+    <!-- Snapshot machine settings before the outgoing MSI deletes its key.
+         Runtime state is volatile. Explicit provisioning takes precedence. -->
+    <Property Id="SAVEDPOLICY" Secure="yes">
+      <RegistrySearch Id="ReadGatewayPolicy" Root="HKLM" Key="SOFTWARE\WinSubnetMap" Name="Policy" Type="raw" Win64="yes" />
+    </Property>
+    <Property Id="SAVEDDEVELOPER" Secure="yes">
+      <RegistrySearch Id="ReadDeveloperSid" Root="HKLM" Key="SOFTWARE\WinSubnetMap" Name="Developer" Type="raw" Win64="yes" />
+    </Property>
+    <Property Id="SAVEDADAPTER" Secure="yes">
+      <RegistrySearch Id="ReadAdapterGuid" Root="HKLM" Key="SOFTWARE\WinSubnetMap" Name="TestAdapter" Type="raw" Win64="yes" />
+    </Property>
+    <Property Id="SAVEDPREFIX" Secure="yes">
+      <RegistrySearch Id="ReadAliasPrefix" Root="HKLM" Key="SOFTWARE\WinSubnetMap" Name="TestPrefix" Type="raw" Win64="yes" />
+    </Property>
+    <SetProperty Id="DEVSID" Value="[SAVEDDEVELOPER]" After="AppSearch" Sequence="execute">SAVEDDEVELOPER AND NOT DEVSID</SetProperty>
+    <SetProperty Id="TESTADAPTER" Value="[SAVEDADAPTER]" After="AppSearch" Sequence="execute">SAVEDADAPTER AND NOT TESTADAPTER</SetProperty>
+    <SetProperty Id="TESTPREFIX" Value="[SAVEDPREFIX]" After="AppSearch" Sequence="execute">SAVEDPREFIX AND NOT TESTPREFIX</SetProperty>
     <MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallInitialize"
                   DowngradeErrorMessage="A newer version of WinSubnetMap is already installed." />
     <MediaTemplate EmbedCab="yes" />
@@ -21,6 +38,7 @@
           <Component Id="Service" Guid="*" Win64="yes">
             <File Id="ServiceExe" Source="$(var.Build)\WinSubnetMapHost.exe" KeyPath="yes" />
             <RegistryValue Root="HKLM" Key="SOFTWARE\WinSubnetMap" Name="InstalledVersion" Value="0.1.3" Type="string" />
+            <RegistryValue Root="HKLM" Key="SOFTWARE\WinSubnetMap" Name="Policy" Value="[SAVEDPOLICY]" Type="string" />
             <RegistryValue Root="HKLM" Key="SOFTWARE\WinSubnetMap" Name="Developer" Value="[DEVSID]" Type="string" />
             <RegistryValue Root="HKLM" Key="SOFTWARE\WinSubnetMap" Name="TestAdapter" Value="[TESTADAPTER]" Type="string" />
             <RegistryValue Root="HKLM" Key="SOFTWARE\WinSubnetMap" Name="TestPrefix" Value="[TESTPREFIX]" Type="string" />
