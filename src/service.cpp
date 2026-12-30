@@ -316,7 +316,7 @@ static int runLocal(const wchar_t* adapterName,const wchar_t* reservation) {
 static int command(int argc,wchar_t** argv) {
     const std::wstring cmd=argv[1];
     if (cmd==L"run" && argc==4) return runLocal(argv[2],argv[3]);
-    if (cmd==L"version") { std::cout<<"0.1.3\n"; return 0; }
+    if (cmd==L"version") { std::cout<<"0.1.4\n"; return 0; }
     if ((cmd==L"enable" && (argc==3 || argc==5)) || (cmd==L"disable" && argc==2)) {
         gateway::configure(argc,argv);
         return 0;
@@ -338,7 +338,7 @@ static int command(int argc,wchar_t** argv) {
             std::cerr<<"Gateway: "<<gateway::read(gateway::runtime,L"State")<<"\n";
         if(cmd==L"status") snapshot(config());
     } else {
-        std::cout<<"WinSubnetMap 0.1.3\n  version\n  run <LAN> <network/prefix>      Foreground only (admin)\n  enable <LAN> [client-adapter client-IP-or-CIDR]  Persistent NAT (admin)\n  disable                        Disable persistent NAT (admin)\n  stats                          Show gateway counters\n"
+        std::cout<<"WinSubnetMap 0.1.4\n  version\n  run <LAN> <network/prefix>      Foreground only (admin)\n  enable <LAN> [client-adapter client-IP-or-CIDR]  Persistent NAT (admin)\n  disable                        Disable persistent NAT (admin)\n  stats                          Show gateway counters\n"
             "  map <adapter> <network/prefix>  Save or replace one rule (admin)\n"
             "  unmap <adapter>                Remove one rule (admin)\n"
             "  status                         Show service state and current matches\n"

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="WinSubnetMap" Language="1033" Version="0.1.3"
+  <Product Id="*" Name="WinSubnetMap" Language="1033" Version="0.1.4"
            Manufacturer="Judah Faison" UpgradeCode="E3F86BE9-69C3-4359-A961-683826EC9C5D">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
              Description="WinSubnetMap IPv4 gateway (x64)" />
@@ -37,7 +37,7 @@
         <Directory Id="INSTALLDIR" Name="WinSubnetMap">
           <Component Id="Service" Guid="*" Win64="yes">
             <File Id="ServiceExe" Source="$(var.Build)\WinSubnetMapHost.exe" KeyPath="yes" />
-            <RegistryValue Root="HKLM" Key="SOFTWARE\WinSubnetMap" Name="InstalledVersion" Value="0.1.3" Type="string" />
+            <RegistryValue Root="HKLM" Key="SOFTWARE\WinSubnetMap" Name="InstalledVersion" Value="0.1.4" Type="string" />
             <RegistryValue Root="HKLM" Key="SOFTWARE\WinSubnetMap" Name="Policy" Value="[SAVEDPOLICY]" Type="string" />
             <RegistryValue Root="HKLM" Key="SOFTWARE\WinSubnetMap" Name="Developer" Value="[DEVSID]" Type="string" />
             <RegistryValue Root="HKLM" Key="SOFTWARE\WinSubnetMap" Name="TestAdapter" Value="[TESTADAPTER]" Type="string" />

@@ -87,7 +87,7 @@ int wmain(int argc,wchar_t** argv) {
         if(cmd==L"run" || cmd==L"stats" || cmd==L"status") {
             if(!configured(L"Developer") || configured(L"Policy")) return hostCommand();
         }
-        if(cmd==L"version") { std::cout<<"0.1.3\n"; return 0; }
+        if(cmd==L"version") { std::cout<<"0.1.4\n"; return 0; }
         if(cmd==L"status" || cmd==L"stats") {
             wchar_t value[512]{};
             DWORD size=sizeof value;
@@ -106,7 +106,7 @@ int wmain(int argc,wchar_t** argv) {
             if(WSAStartup(MAKEWORD(2,2),&data)) return 1;
             return run(argv[2],argv[3]);
         }
-        std::cout<<"WinSubnetMap 0.1.3\n  run <adapter> <network/prefix>\n  status | stats | version | --console\n"
+        std::cout<<"WinSubnetMap 0.1.4\n  run <adapter> <network/prefix>\n  status | stats | version | --console\n"
                    "  map <adapter> <network/prefix> | unmap <adapter>\n"
                    "  enable <LAN> [client-adapter client-IP-or-CIDR] | disable\n"
                    "Administration requires the adjacent host executable and an elevated terminal.\n";

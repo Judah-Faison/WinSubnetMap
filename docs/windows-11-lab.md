@@ -1,4 +1,4 @@
-# WinSubnetMap 0.1.3 Windows 11 lab checklist
+# WinSubnetMap 0.1.4 Windows 11 lab checklist
 
 This checklist covers the legacy administrator path. For split mode use tests\restart.ps1. Use a disposable isolated network, an elevated PowerShell window and local console access. Keep unrelated adapters disconnected and avoid production routes.
 

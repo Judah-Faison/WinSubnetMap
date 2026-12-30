@@ -1,6 +1,31 @@
-# WinSubnetMap 0.1.3
+# WinSubnetMap 0.1.4
 
-Local development build for Windows 10/11 x64. Single active LAN. Experimental, for trusted lab networks. Windows IP forwarding is never changed by the program.
+Experimental build for Windows 10/11 x64. Single active LAN, for trusted lab networks. Windows IP forwarding is never changed by the program.
+
+## Install and set up a gateway
+
+Download **WinSubnetMap-0.1.4-x64.msi** from the [v0.1.4 release](https://github.com/Judah-Faison/WinSubnetMap/releases/tag/v0.1.4) on the gateway PC. Check its SHA-256 against the release checksum, then run the installer as an administrator. No build tools are required. The service runs as LocalSystem. A fresh installation starts with NAT disabled. Upgrades retain the previous gateway policy and may resume forwarding. Back up WinSubnetMap.conf and record the current policy before upgrading.
+
+For a single remote client, first connect the tunnel. In an elevated Windows PowerShell window on the gateway, check the interface names, addresses and existing forwarding state.
+
+    Set-Location "$env:ProgramFiles\WinSubnetMap"
+    .\WinSubnetMap.exe version
+    Get-NetIPAddress -AddressFamily IPv4 | Format-Table InterfaceAlias,IPAddress,PrefixLength
+    Get-NetIPInterface -AddressFamily IPv4 | Format-Table InterfaceAlias,Forwarding
+
+Example for a Wi-Fi LAN of 192.168.1.0/24, a client interface named campground and one authorized tunnel client at 10.11.11.2. Substitute your own values and choose an unused virtual subnet. Enabling IPv4 forwarding affects other traffic on that interface. Review the firewall and use only trusted client links.
+
+    Set-NetIPInterface -InterfaceAlias "campground" -AddressFamily IPv4 -Forwarding Enabled
+    .\WinSubnetMap.exe map Wi-Fi 10.10.13.0/24
+    .\WinSubnetMap.exe enable Wi-Fi campground 10.11.11.2
+    Start-Sleep -Seconds 3
+    .\WinSubnetMap.exe status
+
+Check for an active mapping and the intended client. On the client, route 10.10.13.0/24 through the tunnel toward this gateway. For WireGuard, include the virtual subnet in the appropriate peer's AllowedIPs while retaining existing entries. A hub must also route the virtual subnet to the gateway peer. Confirm the gateway has a return route to the client. Test from the client with ping 10.10.13.1 if the LAN router answers ping. Check counters on the gateway with .\WinSubnetMap.exe stats.
+
+To stop the mapping, run .\WinSubnetMap.exe disable and then .\WinSubnetMap.exe unmap Wi-Fi. Remove the client route you added. If you enabled forwarding solely for this test and it was previously disabled, restore it with Set-NetIPInterface -InterfaceAlias "campground" -AddressFamily IPv4 -Forwarding Disabled.
+
+Windows 11 local-client TCP, UDP and ICMP echo tests passed during development. Windows 10 and remote tunnel forwarding still need end-to-end validation.
 
 ## Split development mode
 
